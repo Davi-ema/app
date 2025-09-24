@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <title>Labirinto</title>
+  <link rel="manifest" href="manifest.json">
+
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500&display=swap" rel="stylesheet">
+
+</head>
+
+
+
+  
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: linear-gradient(135deg, #0f0f0f, #1a1a1a);
+      color: #eee;
+      padding: 20px;
+      text-align: center;
+      font-family: 'Orbitron', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      animation: fadein 0.6s ease-in;
+    }
+
+    @keyframes fadein {
+      from { opacity: 0; transform: translateY(-10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 10px;
+      text-shadow: 0 0 8px #00f2ff;
+    }
+
+    p {
+      font-size: 1rem;
+      margin-bottom: 20px;
+      color: #ccc;
+    }
+
+    #grid {
+      margin: 20px auto;
+      display: grid;
+      gap: 1px;
+      width: fit-content;
+    }
+
+    .cell {
+      width: 24px;
+      height: 24px;
+      background-color: #1c1c1c;
+      border: 1px solid #333;
+      transition: background-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+    }
+
+    .obstacle { background-color: #555; }
+    .goal { background-color: #38b000 !important; box-shadow: 0 0 6px #38b000; }
+    .player { background-color: #e63946 !important; box-shadow: 0 0 6px #e63946; }
+    .enemy { background-color: #457b9d !important; box-shadow: 0 0 6px #457b9d; }
+    .enemy2 { background-color: #6a4c93 !important; box-shadow: 0 0 6px #6a4c93; }
+
+    .shot {
+      background-color: #f1c40f !important;
+      box-shadow: 0 0 4px #f1c40f;
+      animation: pulseShot 0.3s infinite alternate;
+    }
+
+    @keyframes pulseShot {
+      from { box-shadow: 0 0 3px #f1c40f; }
+      to { box-shadow: 0 0 6px #ffe600; }
+    }
+
+    .melee-effect { background-color: #fff !important; transform: scale(1.2); }
+    .melee-effect2 { background-color: rgb(255, 102, 0) !important; transform: scale(1.2); }
+
+    .invencivel { animation: piscar 0.3s infinite; }
+
+    @keyframes piscar {
+      0% { opacity: 1; }
+      50% { opacity: 0.3; }
+      100% { opacity: 1; }
+    }
+
+    #andar {
+      margin-top: 10px;
+      font-size: 1.1rem;
+      color: #00f2ff;
+      text-shadow: 0 0 5px #00f2ff;
+    }
+
+    #vida {
+      margin-top: 10px;
+      font-size: 1.5rem;
+      letter-spacing: 5px;
+    }
+
+    .heart {
+      font-size: 1.8rem;
+      margin: 0 3px;
+      filter: drop-shadow(0 0 3px red);
+    }
+  </style>
+
+<body>
+  <p>WASD para se mover e mirar • Espaço para atirar • M para ataque frontal • N para ataque em área</p>
+  <div id="grid"></div>
+  <div id="andar">Andar: 1</div>
+  <div id="vida">❤️❤️❤️</div>
+
+  <script>
+    let invencivel = false;
+    let andar = parseInt(localStorage.getItem("andar")) || 1;
+    let quantidadeInimigos = parseInt(localStorage.getItem("inimigos")) || 8;
+    let vidaJogador = 3;
+
+    const linhas = 21, colunas = 39;
+    const inicioLinha = 1, inicioColuna = 1;
+    const fimLinha = linhas - 2, fimColuna = colunas - 2;
+
+    let posLinha = inicioLinha, posColuna = inicioColuna;
+    let inimigos = [], tiros = [], direcaoAtual = [0, 1];
+    const grid = document.getElementById("grid");
+
+    document.getElementById("andar").innerText = `Andar: ${andar}`;
+
+    function atualizarVidaUI() {
+      document.getElementById("vida").innerText = "❤️".repeat(vidaJogador);
+    }
+
+    function ativarInvencibilidade(duracao = 1000) {
+      invencivel = true;
+      const celulas = document.querySelectorAll(".cell");
+      const index = posLinha * colunas + posColuna;
+      celulas[index].classList.add("invencivel");
+
+      setTimeout(() => {
+        invencivel = false;
+        celulas[index].classList.remove("invencivel");
+      }, duracao);
+    }
+
+    function estaNaSafezone(linha, coluna) {
+      return Math.abs(linha - inicioLinha) <= 1 && Math.abs(coluna - inicioColuna) <= 1;
+    }
+
+    function gerarLabirinto(linhas, colunas) {
+      if (linhas % 2 === 0) linhas++;
+      if (colunas % 2 === 0) colunas++;
+
+      let lab = Array.from({ length: linhas }, () => Array(colunas).fill(1));
+
+      function embaralhar(array) {
+        for (let i = array.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [array[i], array[j]] = [array[j], array[i]];
+        }
+        return array;
+      }
+
+      function cavar(x, y) {
+        lab[x][y] = 0;
+        const direcoes = embaralhar([[0, 2], [0, -2], [2, 0], [-2, 0]]);
+        for (const [dx, dy] of direcoes) {
+          const nx = x + dx, ny = y + dy;
+          if (nx > 0 && ny > 0 && nx < linhas - 1 && ny < colunas - 1 && lab[nx][ny] === 1) {
+            lab[x + dx / 2][y + dy / 2] = 0;
+            cavar(nx, ny);
+          }
+        }
+      }
+
+      cavar(1, 1);
+      lab[inicioLinha][inicioColuna] = 0;
+      lab[fimLinha][fimColuna] = 0;
+      return lab;
+    }
+
+    function spawnInimigos() {
+      inimigos = [];
+      while (inimigos.length < quantidadeInimigos) {
+        const linha = Math.floor(Math.random() * linhas);
+        const coluna = Math.floor(Math.random() * colunas);
+
+        if (
+          mapa[linha][coluna] === 0 &&
+          !estaNaSafezone(linha, coluna) &&
+          !(linha === fimLinha && coluna === fimColuna) &&
+          !inimigos.some(i => i.linha === linha && i.coluna === coluna)
+        ) {
+          const resistente = Math.random() < 0.25;
+          inimigos.push({
+            linha, coluna,
+            tipo: resistente ? "resistente" : "normal",
+            vida: resistente ? 3 : 1,
+            cooldown: 0
+          });
+        }
+      }
+    }
+
+    function criarGrade() {
+      grid.innerHTML = "";
+      grid.style.gridTemplateColumns = `repeat(${colunas}, 24px)`;
+
+      for (let i = 0; i < linhas; i++) {
+        for (let j = 0; j < colunas; j++) {
+          const cell = document.createElement("div");
+          cell.classList.add("cell");
+          if (mapa[i][j] === 1) cell.classList.add("obstacle");
+          if (i === fimLinha && j === fimColuna) cell.classList.add("goal");
+          grid.appendChild(cell);
+        }
+      }
+
+      atualizarCubo();
+      atualizarVidaUI();
+    }
+
+    function atualizarCubo() {
+      const celulas = document.querySelectorAll(".cell");
+      celulas.forEach(cell => cell.classList.remove("player", "enemy", "enemy2", "shot"));
+
+      celulas[posLinha * colunas + posColuna].classList.add("player");
+
+      inimigos.forEach(({ linha, coluna, tipo }) => {
+        const index = linha * colunas + coluna;
+        celulas[index].classList.add(tipo === "resistente" ? "enemy2" : "enemy");
+
+        if (linha === posLinha && coluna === posColuna && !invencivel) {
+          vidaJogador--;
+          atualizarVidaUI();
+          ativarInvencibilidade();
+
+          if (vidaJogador <= 0) {
+            alert("Você perdeu todas as vidas!");
+            andar = Math.max(1, andar - 1);
+            quantidadeInimigos = Math.max(8, quantidadeInimigos - 2);
+            localStorage.setItem("andar", andar);
+            localStorage.setItem("inimigos", quantidadeInimigos);
+            document.getElementById("andar").innerText = `Andar: ${andar}`;
+            vidaJogador = 3;
+            posLinha = inicioLinha;
+            posColuna = inicioColuna;
+            mapa = gerarLabirinto(linhas, colunas);
+            spawnInimigos();
+            criarGrade();
+          }
+        }
+      });
+
+      tiros.forEach(({ linha, coluna }) => {
+        celulas[linha * colunas + coluna].classList.add("shot");
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      const key = e.key.toLowerCase();
+      let novaLinha = posLinha, novaColuna = posColuna;
+
+      if (key === "w") { novaLinha--; direcaoAtual = [-1, 0]; }
+      if (key === "s") { novaLinha++; direcaoAtual = [1, 0]; }
+      if (key === "a") { novaColuna--; direcaoAtual = [0, -1]; }
+      if (key === "d") { novaColuna++; direcaoAtual = [0, 1]; }
+
+      if (
+        novaLinha >= 0 && novaLinha < linhas &&
+        novaColuna >= 0 && novaColuna < colunas &&
+        mapa[novaLinha][novaColuna] === 0
+      ) {
+        posLinha = novaLinha;
+        posColuna = novaColuna;
+        atualizarCubo();
+
+        if (posLinha === fimLinha && posColuna === fimColuna) {
+          andar += 1;
+          quantidadeInimigos += 2;
+          localStorage.setItem("andar", andar);
+          localStorage.setItem("inimigos", quantidadeInimigos);
+          location.reload();
+        }
+      }
+
+      if (key === "m") ataqueCorpoACorpo();
+      if (key === "n") ataqueEmArea();
+      if (e.code === "Space") dispararTiro();
+      e.preventDefault();
+    });
+
+    function moverInimigos() {
+      const direcoes = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+      inimigos.forEach(inimigo => {
+        if (inimigo.tipo === "resistente") {
+          inimigo.cooldown = (inimigo.cooldown || 0) + 1;
+          if (inimigo.cooldown < 2) return;
+          inimigo.cooldown = 0;
+        }
+
+        const opcoes = direcoes.filter(([dx, dy]) => {
+          const nx = inimigo.linha + dx, ny = inimigo.coluna + dy;
+          return (
+            nx >= 0 && nx < linhas &&
+            ny >= 0 && ny < colunas &&
+            mapa[nx][ny] === 0 &&
+            !estaNaSafezone(nx, ny)
+          );
+        });
+
+        if (opcoes.length > 0) {
+          const [dx, dy] = opcoes[Math.floor(Math.random() * opcoes.length)];
+          inimigo.linha += dx;
+          inimigo.coluna += dy;
+        }
+      });
+
+      atualizarCubo();
+    }
+
+    function ataqueCorpoACorpo() {
+      const celulas = document.querySelectorAll(".cell");
+      let alvos = [];
+
+      for (let i = 1; i <= 2; i++) {
+        const alvoLinha = posLinha + direcaoAtual[0] * i;
+        const alvoColuna = posColuna + direcaoAtual[1] * i;
+
+        if (alvoLinha >= 0 && alvoLinha < linhas && alvoColuna >= 0 && alvoColuna < colunas) {
+          alvos.push({ linha: alvoLinha, coluna: alvoColuna });
+
+          for (let j = 0; j < inimigos.length; j++) {
+            if (inimigos[j].linha === alvoLinha && inimigos[j].coluna === alvoColuna) {
+              inimigos[j].vida--;
+              if (inimigos[j].vida <= 0) inimigos.splice(j, 1);
+              break;
+            }
+          }
+        }
+      }
+
+      alvos.forEach(({ linha, coluna }) => {
+        const index = linha * colunas + coluna;
+        celulas[index].classList.add("melee-effect");
+      });
+
+      setTimeout(() => {
+        celulas.forEach(cell => cell.classList.remove("melee-effect"));
+        atualizarCubo();
+      }, 200);
+    }
+
+    function ataqueEmArea() {
+      const celulas = document.querySelectorAll(".cell");
+      const direcoes = [
+        [-1, -1], [-1, 0], [-1, 1],
+        [0, -1],          [0, 1],
+        [1, -1], [1, 0], [1, 1]
+      ];
+
+      direcoes.forEach(([dx, dy]) => {
+        const linha = posLinha + dx, coluna = posColuna + dy;
+
+        if (linha >= 0 && linha < linhas && coluna >= 0 && coluna < colunas) {
+          for (let j = 0; j < inimigos.length; j++) {
+            if (inimigos[j].linha === linha && inimigos[j].coluna === coluna) {
+              inimigos[j].vida--;
+              if (inimigos[j].vida <= 0) inimigos.splice(j, 1);
+              break;
+            }
+          }
+
+          celulas[linha * colunas + coluna].classList.add("melee-effect2");
+        }
+      });
+
+      setTimeout(() => {
+        celulas.forEach(cell => cell.classList.remove("melee-effect2"));
+        atualizarCubo();
+      }, 200);
+    }
+
+    function dispararTiro() {
+      if (direcaoAtual[0] === 0 && direcaoAtual[1] === 0) return;
+
+      const linha = posLinha + direcaoAtual[0];
+      const coluna = posColuna + direcaoAtual[1];
+
+      if (
+        linha >= 0 && linha < linhas &&
+        coluna >= 0 && coluna < colunas &&
+        mapa[linha][coluna] === 0
+      ) {
+        tiros.push({ linha, coluna, dx: direcaoAtual[0], dy: direcaoAtual[1] });
+      }
+    }
+
+    function moverTiros() {
+      tiros = tiros.filter(tiro => {
+        tiro.linha += tiro.dx;
+        tiro.coluna += tiro.dy;
+
+        if (
+          tiro.linha < 0 || tiro.linha >= linhas ||
+          tiro.coluna < 0 || tiro.coluna >= colunas ||
+          mapa[tiro.linha][tiro.coluna] === 1
+        ) return false;
+
+        for (let i = 0; i < inimigos.length; i++) {
+          if (inimigos[i].linha === tiro.linha && inimigos[i].coluna === tiro.coluna) {
+            inimigos[i].vida--;
+            if (inimigos[i].vida <= 0) inimigos.splice(i, 1);
+            return false;
+          }
+        }
+
+        return true;
+      });
+
+      atualizarCubo();
+    }
+
+    let mapa = gerarLabirinto(linhas, colunas);
+    spawnInimigos();
+    criarGrade();
+    setInterval(moverInimigos, 400);
+    setInterval(moverTiros, 100);
+  </script>
+
+
+
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('swk.js');
+    }
+  </script>
+
+
+</body>
+</html>
